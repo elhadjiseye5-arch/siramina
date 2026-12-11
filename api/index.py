@@ -583,7 +583,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def health(self):
         info = {"vercel": ON_VERCEL, "database": "neon" if DATABASE_URL else "absente", "photos": "blob" if BLOB_TOKEN else "absent",
-                "admin_password_env": bool(os.environ.get("SIRAMINA_ADMIN_PASSWORD"))}
+                "admin_password_env": bool(os.environ.get("SIRAMINA_ADMIN_PASSWORD")),
+                "env": os.environ.get("VERCEL_ENV", ""), "commit": os.environ.get("VERCEL_GIT_COMMIT_SHA", "")[:7],
+                # noms seulement (jamais les valeurs) des variables liées au stockage
+                "blob_vars": sorted(k for k in os.environ if "BLOB" in k.upper())}
         try:
             ensure_db()
             info["database_ok"] = True
