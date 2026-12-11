@@ -247,7 +247,7 @@
     async function sendFile(f, onPct) {
       const t = await api("/admin/upload-token", { method: "POST", body: { filename: fileName(f) } });
       if (t.mode === "blob") {
-        blobLib = blobLib || await import("https://esm.sh/@vercel/blob@1/client");
+        blobLib = blobLib || await import("https://esm.sh/@vercel/blob@2.9.0/client");
         const res = await blobLib.put(t.pathname, f, {
           access: "public", token: t.token, contentType: f.type || undefined,
           multipart: f.size > 8 * 1024 * 1024,
@@ -290,7 +290,9 @@
         toast("✓ Article enregistré");
         renderProducts();
       } catch (ex) {
-        err.textContent = (ex.message || "Erreur") + " — touchez « Enregistrer » pour réessayer" + (uploaded.length ? ` (${uploaded.length} fichier(s) déjà envoyé(s), ils seront gardés)` : "");
+        const msg = ex.message || "Erreur";
+        const hint = /access|private|public/i.test(msg) ? " (si cela continue : dans Vercel, vérifiez que le stockage Blob est en accès « Public »)" : "";
+        err.textContent = msg + hint + " — touchez « Enregistrer » pour réessayer" + (uploaded.length ? ` (${uploaded.length} fichier(s) déjà envoyé(s), ils seront gardés)` : "");
         reset();
       }
     };
