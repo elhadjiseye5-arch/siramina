@@ -50,6 +50,7 @@ BLOB_TOKEN = _find_env(["BLOB_READ_WRITE_TOKEN"], ["_READ_WRITE_TOKEN"], lambda 
 BLOB_STORE_ID = re.sub(r"^store_", "", (os.environ.get("BLOB_STORE_ID") or "").strip())
 BLOB_API = "https://vercel.com/api/blob"
 BLOB_API_VERSION = "13"
+ADMIN_UI_VERSION = 3  # à augmenter quand l'envoi de fichiers de admin.html change
 BLOB_MODE = "rw" if BLOB_TOKEN else ("oidc" if BLOB_STORE_ID else "")
 ON_VERCEL = bool(os.environ.get("VERCEL"))
 MAX_LOCAL_UPLOAD = 250 * 1024 * 1024
@@ -755,6 +756,8 @@ class Handler(BaseHTTPRequestHandler):
             if not kind:
                 raise AppError("Format non accepté : envoyez une photo (jpg, png, webp, heic) ou une vidéo (mp4, mov, webm).")
             pathname = "produits/%s-%s%s" % (int(time.time()), secrets.token_hex(6), ext)
+            if not str(d.get("ui") or "").isdigit() or int(d["ui"]) < ADMIN_UI_VERSION:
+                raise AppError("La page d'administration a été mise à jour : rechargez la page puis réessayez.", 409)
             if BLOB_MODE == "rw":
                 return self.send_json({"mode": "blob", "pathname": pathname, "kind": kind, "token": blob_client_token(pathname)})
             if BLOB_MODE == "oidc":
