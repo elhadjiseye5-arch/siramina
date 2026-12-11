@@ -31,8 +31,21 @@ PUBLIC = os.path.join(ROOT, "public")
 UPLOADS = os.path.join(ROOT, "uploads")
 DATA = os.path.join(ROOT, "data")
 
-DATABASE_URL = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or ""
-BLOB_TOKEN = os.environ.get("BLOB_READ_WRITE_TOKEN", "")
+def _find_env(exact, suffixes, prefix_ok=lambda v: True):
+    """Trouve une variable même si Vercel lui a ajouté un préfixe (ex. STORAGE_DATABASE_URL)."""
+    for k in exact:
+        if os.environ.get(k):
+            return os.environ[k]
+    for suf in suffixes:
+        for k, v in sorted(os.environ.items()):
+            if k.endswith(suf) and v and prefix_ok(v):
+                return v
+    return ""
+
+
+DATABASE_URL = _find_env(["DATABASE_URL", "POSTGRES_URL"], ["_DATABASE_URL", "_POSTGRES_URL", "DATABASE_URL_UNPOOLED"],
+                         lambda v: v.startswith(("postgres://", "postgresql://")))
+BLOB_TOKEN = _find_env(["BLOB_READ_WRITE_TOKEN"], ["_READ_WRITE_TOKEN"], lambda v: v.startswith("vercel_blob_rw_"))
 ON_VERCEL = bool(os.environ.get("VERCEL"))
 MAX_LOCAL_UPLOAD = 250 * 1024 * 1024
 MAX_BLOB_UPLOAD = 500 * 1024 * 1024
@@ -130,11 +143,16 @@ class SQLiteDB:
     pk = "INTEGER PRIMARY KEY AUTOINCREMENT"
 
     def __init__(self):
-        os.makedirs(DATA, exist_ok=True)
         self.path = os.path.join(DATA, "siramina.db")
         self.lock = threading.Lock()
 
+    def _check(self):
+        if ON_VERCEL:
+            raise AppError("Base de données non configurée : connectez Neon au projet dans Vercel (onglet Storage), puis redéployez.", 503)
+        os.makedirs(DATA, exist_ok=True)
+
     def query(self, sql, params=()):
+        self._check()
         with self.lock:
             conn = sqlite3.connect(self.path, timeout=10)
             conn.row_factory = sqlite3.Row
@@ -148,6 +166,7 @@ class SQLiteDB:
                 conn.close()
 
     def script(self, sql):
+        self._check()
         with self.lock:
             conn = sqlite3.connect(self.path)
             conn.executescript(sql)
@@ -539,6 +558,8 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/"):
                 if method != "GET" and not self.same_origin():
                     return self.error("Origine refusée", 403)
+                if path.rstrip("/") == "/api/health":
+                    return self.health()
                 ensure_db()
                 return self.api(method, path[4:].rstrip("/") or "/", qs)
             if method != "GET":
@@ -559,6 +580,18 @@ class Handler(BaseHTTPRequestHandler):
             import traceback
             traceback.print_exc()
             return self.error("Erreur serveur : %s" % e, 500)
+
+    def health(self):
+        info = {"vercel": ON_VERCEL, "database": "neon" if DATABASE_URL else "absente", "photos": "blob" if BLOB_TOKEN else "absent",
+                "admin_password_env": bool(os.environ.get("SIRAMINA_ADMIN_PASSWORD"))}
+        try:
+            ensure_db()
+            info["database_ok"] = True
+            info["admin_password_set"] = bool(get_settings(True).get("admin_password"))
+        except Exception as e:
+            info["database_ok"] = False
+            info["database_error"] = str(e)[:300]
+        return self.send_json(info)
 
     # ------------------------------------------------------------------ routes API
     def api(self, method, path, qs):
