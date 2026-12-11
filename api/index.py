@@ -46,6 +46,11 @@ def _find_env(exact, suffixes, prefix_ok=lambda v: True):
 DATABASE_URL = _find_env(["DATABASE_URL", "POSTGRES_URL"], ["_DATABASE_URL", "_POSTGRES_URL", "DATABASE_URL_UNPOOLED"],
                          lambda v: v.startswith(("postgres://", "postgresql://")))
 BLOB_TOKEN = _find_env(["BLOB_READ_WRITE_TOKEN"], ["_READ_WRITE_TOKEN"], lambda v: v.startswith("vercel_blob_rw_"))
+# Nouveau mode Vercel Blob : pas de clé secrète, le site s'identifie avec son jeton OIDC Vercel
+BLOB_STORE_ID = re.sub(r"^store_", "", (os.environ.get("BLOB_STORE_ID") or "").strip())
+BLOB_API = "https://vercel.com/api/blob"
+BLOB_API_VERSION = "13"
+BLOB_MODE = "rw" if BLOB_TOKEN else ("oidc" if BLOB_STORE_ID else "")
 ON_VERCEL = bool(os.environ.get("VERCEL"))
 MAX_LOCAL_UPLOAD = 250 * 1024 * 1024
 MAX_BLOB_UPLOAD = 500 * 1024 * 1024
@@ -407,7 +412,38 @@ def blob_client_token(pathname):
     return "vercel_blob_client_%s_%s" % (store_id, base64.b64encode(("%s.%s" % (signed, payload)).encode()).decode())
 
 
-def delete_file(url):
+def blob_api(path, body, oidc=None):
+    """Appel à l'API Vercel Blob, avec la clé (ancien mode) ou le jeton OIDC (nouveau mode)."""
+    if BLOB_MODE == "rw":
+        auth, store = BLOB_TOKEN, BLOB_TOKEN.split("_")[3]
+    else:
+        auth, store = oidc or os.environ.get("VERCEL_OIDC_TOKEN", ""), BLOB_STORE_ID
+        if not auth:
+            raise AppError("Jeton OIDC Vercel absent : vérifiez que « Secure Backend Access with OIDC Federation » est activé dans Settings > Security du projet.", 503)
+    req = urllib.request.Request(BLOB_API + path, method="POST", data=json.dumps(body).encode(), headers={
+        "Authorization": "Bearer " + auth, "x-vercel-blob-store-id": store,
+        "x-api-version": BLOB_API_VERSION, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            raw = r.read()
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:300]
+        raise AppError("Vercel Blob a refusé la demande (%s) : %s" % (e.code, detail), 502)
+
+
+def b64url(data):
+    return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+
+def blob_presign_put(signed, pathname):
+    """Même calcul que presign() de @vercel/blob 2.9 pour un envoi (operation=put) sans option d'URL."""
+    lines = sorted(["operation=put", "pathname=%s" % pathname], key=lambda x: x.encode())
+    sig = hmac.new(signed["clientSigningToken"].encode(), "\n".join(lines).encode(), hashlib.sha256).digest()
+    return {"delegationToken": signed["delegationToken"], "signature": b64url(sig), "params": {}}
+
+
+def delete_file(url, oidc=None):
     if not url:
         return
     if url.startswith("/uploads/"):
@@ -415,13 +451,9 @@ def delete_file(url):
             os.remove(os.path.join(UPLOADS, os.path.basename(url)))
         except OSError:
             pass
-    elif BLOB_TOKEN and ".blob.vercel-storage.com" in url:
-        req = urllib.request.Request("https://blob.vercel-storage.com/delete", method="POST",
-                                     data=json.dumps({"urls": [url]}).encode(),
-                                     headers={"Authorization": "Bearer " + BLOB_TOKEN, "x-api-version": "11",
-                                              "Content-Type": "application/json"})
+    elif BLOB_MODE and ".blob.vercel-storage.com" in url:
         try:
-            urllib.request.urlopen(req, timeout=10).read()
+            blob_api("/delete", {"urls": [url]}, oidc)
         except Exception:
             pass
 
@@ -582,7 +614,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.error("Erreur serveur : %s" % e, 500)
 
     def health(self):
-        info = {"vercel": ON_VERCEL, "database": "neon" if DATABASE_URL else "absente", "photos": "blob" if BLOB_TOKEN else "absent",
+        info = {"vercel": ON_VERCEL, "database": "neon" if DATABASE_URL else "absente", "photos": {"rw": "blob", "oidc": "blob-oidc"}.get(BLOB_MODE, "absent"),
+                "oidc_token": bool(self.headers.get("x-vercel-oidc-token") or os.environ.get("VERCEL_OIDC_TOKEN")),
                 "admin_password_env": bool(os.environ.get("SIRAMINA_ADMIN_PASSWORD")),
                 "env": os.environ.get("VERCEL_ENV", ""), "commit": os.environ.get("VERCEL_GIT_COMMIT_SHA", "")[:7],
                 # noms seulement (jamais les valeurs) des variables liées au stockage
@@ -703,7 +736,7 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------------ admin
     def admin_api(self, method, path, qs):
         if method == "GET" and path == "/me":
-            return self.send_json({"ok": True, "storage": "blob" if BLOB_TOKEN else "local"})
+            return self.send_json({"ok": True, "storage": BLOB_MODE or "local"})
 
         if method == "GET" and path == "/stats":
             n = lambda sql: list(one(sql).values())[0]
@@ -722,15 +755,33 @@ class Handler(BaseHTTPRequestHandler):
             if not kind:
                 raise AppError("Format non accepté : envoyez une photo (jpg, png, webp, heic) ou une vidéo (mp4, mov, webm).")
             pathname = "produits/%s-%s%s" % (int(time.time()), secrets.token_hex(6), ext)
-            if BLOB_TOKEN:
+            if BLOB_MODE == "rw":
                 return self.send_json({"mode": "blob", "pathname": pathname, "kind": kind, "token": blob_client_token(pathname)})
+            if BLOB_MODE == "oidc":
+                return self.send_json({"mode": "blob-oidc", "pathname": pathname, "kind": kind})
             if ON_VERCEL:
                 raise AppError("Stockage des photos non configuré : connectez Vercel Blob au projet.", 503)
             return self.send_json({"mode": "local", "kind": kind, "name": os.path.basename(pathname)})
 
         # -- envoi local (développement) : corps brut du fichier
         m = re.fullmatch(r"/upload/([\w.-]+)", path)
-        if method == "POST" and m and not BLOB_TOKEN and not ON_VERCEL:
+        # -- nouveau mode Blob : l'outil d'envoi du navigateur demande une URL pré-signée
+        if method == "POST" and path == "/blob-upload" and BLOB_MODE == "oidc":
+            d = self.read_json()
+            pathname = clean((d.get("payload") or {}).get("pathname"), 200)
+            if d.get("type") != "blob.generate-presigned-url" or not re.fullmatch(r"produits/\d+-[0-9a-f]{12}\.[a-z0-9]{2,5}", pathname) \
+                    or not media_kind(pathname)[0]:
+                raise AppError("Demande d'envoi invalide")
+            signed = blob_api("/signed-token", {
+                "pathname": pathname, "operations": ["put"],
+                "validUntil": int((time.time() + 3600) * 1000),
+                "maximumSizeInBytes": MAX_BLOB_UPLOAD, "allowedContentTypes": ["image/*", "video/*"],
+            }, self.headers.get("x-vercel-oidc-token"))
+            if not signed.get("clientSigningToken") or not signed.get("delegationToken"):
+                raise AppError("Réponse inattendue de Vercel Blob", 502)
+            return self.send_json({"type": "blob.generate-presigned-url", "presignedUrlPayload": blob_presign_put(signed, pathname)})
+
+        if method == "POST" and m and not BLOB_MODE and not ON_VERCEL:
             kind, _ = media_kind(m.group(1))
             if not kind:
                 raise AppError("Format non accepté")
@@ -751,7 +802,7 @@ class Handler(BaseHTTPRequestHandler):
             q("DELETE FROM media WHERE product_id=?", (pid,))
             q("DELETE FROM products WHERE id=?", (pid,))
             for u in urls:
-                delete_file(u)
+                delete_file(u, self.headers.get("x-vercel-oidc-token"))
             return self.send_json({"ok": True})
 
         m = re.fullmatch(r"/media/(\d+)", path)
@@ -759,7 +810,7 @@ class Handler(BaseHTTPRequestHandler):
             r = one("SELECT url FROM media WHERE id=?", (int(m.group(1)),))
             q("DELETE FROM media WHERE id=?", (int(m.group(1)),))
             if r:
-                delete_file(r["url"])
+                delete_file(r["url"], self.headers.get("x-vercel-oidc-token"))
             return self.send_json({"ok": True})
         m = re.fullmatch(r"/media/(\d+)/first", path)
         if method == "POST" and m:

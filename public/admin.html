@@ -255,6 +255,14 @@
         });
         return { url: res.url, kind: t.kind };
       }
+      if (t.mode === "blob-oidc") {
+        blobLib = blobLib || await import("https://esm.sh/@vercel/blob@2.9.0/client");
+        const res = await blobLib.upload(t.pathname, f, {
+          access: "public", handleUploadUrl: "/api/admin/blob-upload", contentType: f.type || undefined,
+          onUploadProgress: (ev) => onPct(ev.percentage || 0),
+        });
+        return { url: res.url, kind: t.kind };
+      }
       return await new Promise((ok, ko) => {
         const xhr = new XMLHttpRequest();
         xhr.upload.onprogress = (ev) => ev.lengthComputable && onPct(ev.loaded / ev.total * 100);
