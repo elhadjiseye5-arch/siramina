@@ -1,0 +1,9 @@
+# Données privées : base de données, mot de passe admin, fichiers envoyés
+data/*
+!data/.gitkeep
+uploads/*
+!uploads/.gitkeep
+.claude/
+__pycache__/
+*.pyc
+.DS_Store

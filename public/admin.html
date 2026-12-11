@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>SIRAMINA · Espace admin</title>
+  <link rel="icon" href="/img/logo.jpg">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500&family=Jost:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    .adm-head { display:flex; align-items:center; gap:14px; height:66px; }
+    .tabs { display:flex; gap:6px; margin-left:auto; }
+    .tab { background:none; border:1px solid var(--line); color:var(--muted); padding:10px 16px; border-radius:30px; cursor:pointer; position:relative; }
+    .tab.on { background:var(--bronze); color:var(--black); border-color:var(--bronze); }
+    .tab .badge { top:-6px; right:-6px; }
+    .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin:24px 0; }
+    .stat { background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:16px 18px; }
+    .stat b { display:block; font-size:1.6rem; color:var(--bronze-l); font-family:var(--serif); }
+    .stat span { color:var(--muted); font-size:.88rem; }
+    .order { background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:18px; margin-bottom:14px; }
+    .order.new { border-color:var(--bronze); }
+    .order-top { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:center; }
+    .order-top h3 { margin:0; font-size:1.4rem; color:var(--bronze-l); }
+    .pill { font-size:.78rem; padding:4px 10px; border-radius:20px; border:1px solid var(--bronze-d); color:var(--bronze-l); }
+    .o-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:14px; font-size:.95rem; }
+    .o-grid h4 { margin:0 0 6px; color:var(--muted); font-weight:500; font-size:.8rem; text-transform:uppercase; letter-spacing:.1em; }
+    .o-item { padding:8px 0; border-bottom:1px solid var(--line); }
+    .o-item:last-child { border:0; }
+    .o-item small { color:var(--muted); display:block; }
+    .o-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; align-items:center; }
+    .o-actions select { width:auto; min-width:180px; }
+    .prow { display:grid; grid-template-columns:64px 1fr auto; gap:14px; align-items:center; padding:12px; background:var(--panel); border:1px solid var(--line); border-radius:var(--r); margin-bottom:10px; cursor:pointer; }
+    .prow .ph { width:64px; height:80px; border-radius:8px; overflow:hidden; background:var(--black); }
+    .prow .ph img, .prow .ph video { width:100%; height:100%; object-fit:cover; }
+    .prow h4 { margin:0; font-family:var(--serif); font-size:1.25rem; font-weight:500; color:var(--cream); }
+    .prow small { color:var(--muted); }
+    .off { opacity:.5; }
+    .media-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(110px,1fr)); gap:10px; margin:12px 0; }
+    .mitem { position:relative; aspect-ratio:3/4; border-radius:10px; overflow:hidden; background:var(--black); border:1px solid var(--line); }
+    .mitem img, .mitem video { width:100%; height:100%; object-fit:cover; }
+    .mitem .mbtns { position:absolute; inset:auto 0 0 0; display:flex; gap:4px; padding:6px; background:linear-gradient(transparent,rgba(0,0,0,.85)); }
+    .mitem button { flex:1; font-size:.72rem; padding:6px 4px; border-radius:6px; border:0; cursor:pointer; background:rgba(255,255,255,.15); color:#fff; }
+    .mitem button.del { background:rgba(217,103,90,.85); }
+    .mitem .first { position:absolute; top:6px; left:6px; font-size:.7rem; background:var(--bronze); color:var(--black); padding:2px 8px; border-radius:10px; }
+    .drop { border:2px dashed var(--bronze-d); border-radius:var(--r); padding:26px; text-align:center; cursor:pointer; background:var(--ink); display:block; }
+    .drop b { color:var(--bronze-l); font-size:1.1rem; display:block; }
+    .progress { height:8px; background:var(--line); border-radius:4px; overflow:hidden; margin-top:12px; display:none; }
+    .progress div { height:100%; width:0; background:var(--bronze); transition:width .2s; }
+    .checks { display:grid; gap:10px; }
+    .zone-row { display:grid; grid-template-columns:2fr 1fr 1.3fr; gap:8px; margin-bottom:8px; }
+    .login { max-width:420px; margin:10vh auto; text-align:center; }
+    .login img { width:120px; border-radius:50%; margin:0 auto 20px; }
+    @media (max-width:700px) { .o-grid { grid-template-columns:1fr; } .tabs { margin-left:0; } .adm-head { height:auto; padding:12px 0; flex-wrap:wrap; } .tab { padding:9px 12px; font-size:.9rem; } .zone-row { grid-template-columns:1fr 1fr; } .zone-row input:first-child { grid-column:1/-1; } }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <div class="toast" id="toast"></div>
+<script>
+(function () {
+  "use strict";
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const root = $("#root");
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fcfa = (n) => (Number(n) || 0).toLocaleString("fr-FR").replace(/ | /g, " ") + " FCFA";
+  let S = null, tab = "orders", statuses = [], orderFilter = "", lastNew = -1;
+
+  function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
+  async function api(path, opts = {}) {
+    const res = await fetch("/api" + path, { headers: opts.body ? { "Content-Type": "application/json" } : {}, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
+    const d = await res.json().catch(() => ({}));
+    if (res.status === 401 && path !== "/admin/login" && path !== "/admin/password") { login(); throw new Error("Session expirée"); }
+    if (!res.ok) throw new Error(d.error || "Erreur");
+    return d;
+  }
+
+  /* ---------------- connexion */
+  function login() {
+    root.innerHTML = `<div class="wrap login"><img src="/img/logo.jpg" alt=""><h2>Espace SIRAMINA</h2>
+      <form class="box" id="lf"><div class="field"><label for="pw">Mot de passe</label><input type="password" id="pw" autocomplete="current-password" autofocus></div>
+      <button class="btn block">Se connecter</button><div class="err" id="lerr"></div></form>
+      <p><a class="muted" href="/">← Retour au site</a></p></div>`;
+    $("#lf").onsubmit = async (e) => {
+      e.preventDefault();
+      try { await api("/admin/login", { method: "POST", body: { password: $("#pw").value } }); start(); }
+      catch (ex) { $("#lerr").textContent = ex.message; }
+    };
+  }
+
+  async function start() {
+    S = await api("/admin/settings");
+    root.innerHTML = `<header class="header"><div class="wrap adm-head">
+        <a class="brand" href="/" target="_blank" title="Voir le site"><img src="/img/logo.jpg" alt=""><span>ADMIN</span></a>
+        <nav class="tabs">
+          <button class="tab" data-t="orders">Commandes <span class="badge zero" id="nb">0</span></button>
+          <button class="tab" data-t="products">Articles</button>
+          <button class="tab" data-t="settings">Réglages</button>
+          <button class="tab" id="logout">Quitter</button>
+        </nav></div></header>
+      <main class="wrap" style="padding:20px 0 80px"><div class="stats" id="stats"></div><div id="view"></div></main>`;
+    $$(".tab[data-t]").forEach((b) => (b.onclick = () => { tab = b.dataset.t; render(); }));
+    $("#logout").onclick = async () => { await api("/admin/logout", { method: "POST" }); login(); };
+    render();
+    setInterval(refreshStats, 30000);
+  }
+
+  async function refreshStats() {
+    try {
+      const s = await api("/admin/stats");
+      $("#stats").innerHTML = `<div class="stat"><b>${s.new_orders}</b><span>Nouvelles commandes</span></div>
+        <div class="stat"><b>${s.in_progress}</b><span>En cours</span></div>
+        <div class="stat"><b>${s.orders}</b><span>Commandes au total</span></div>
+        <div class="stat"><b>${fcfa(s.revenue)}</b><span>Chiffre d'affaires confirmé</span></div>
+        <div class="stat"><b>${s.products}</b><span>Articles</span></div>`;
+      const nb = $("#nb"); nb.textContent = s.new_orders; nb.classList.toggle("zero", !s.new_orders);
+      document.title = (s.new_orders ? `(${s.new_orders}) ` : "") + "SIRAMINA · Admin";
+      if (lastNew >= 0 && s.new_orders > lastNew) { toast("🔔 Nouvelle commande reçue !"); if (tab === "orders") renderOrders(); }
+      lastNew = s.new_orders;
+    } catch (e) {}
+  }
+
+  function render() {
+    $$(".tab[data-t]").forEach((b) => b.classList.toggle("on", b.dataset.t === tab));
+    $("#stats").hidden = tab !== "orders";
+    refreshStats();
+    ({ orders: renderOrders, products: renderProducts, settings: renderSettings })[tab]();
+  }
+
+  /* ---------------- commandes */
+  async function renderOrders() {
+    const v = $("#view");
+    const d = await api("/admin/orders" + (orderFilter ? "?status=" + encodeURIComponent(orderFilter) : ""));
+    statuses = d.statuses;
+    v.innerHTML = `<div class="chips">${["", ...statuses].map((s) => `<button class="chip ${s === orderFilter ? "on" : ""}" data-s="${esc(s)}">${esc(s || "Toutes")}</button>`).join("")}</div>
+      ${d.orders.length ? d.orders.map(orderCard).join("") : '<div class="empty"><p class="muted">Aucune commande pour le moment.</p></div>'}`;
+    $$(".chip[data-s]").forEach((b) => (b.onclick = () => { orderFilter = b.dataset.s; renderOrders(); }));
+    $$("[data-status]").forEach((sel) => (sel.onchange = async () => {
+      await api("/admin/orders/" + sel.dataset.status, { method: "POST", body: { status: sel.value } });
+      toast("Statut mis à jour : " + sel.value + " — pensez à prévenir le client sur WhatsApp"); refreshStats(); renderOrders();
+    }));
+    $$("[data-note]").forEach((t) => (t.onchange = async () => { await api("/admin/orders/" + t.dataset.note, { method: "POST", body: { admin_note: t.value } }); toast("Note enregistrée"); }));
+    $$("[data-delo]").forEach((b) => (b.onclick = async () => { if (!confirm("Supprimer définitivement cette commande ?")) return; await api("/admin/orders/" + b.dataset.delo, { method: "DELETE" }); toast("Commande supprimée"); renderOrders(); }));
+  }
+  function waMsg(o) {
+    const first = o.name.split(" ")[0];
+    const m = {
+      "Nouvelle": `Bonjour ${first}, merci pour votre commande ${o.number} chez SIRAMINA ! Total : ${fcfa(o.total)}.`,
+      "Confirmée": `Bonjour ${first}, votre commande ${o.number} est confirmée. Merci pour votre confiance !`,
+      "En confection": `Bonjour ${first}, votre tenue (commande ${o.number}) est en cours de confection.`,
+      "Prête": `Bonjour ${first}, bonne nouvelle : votre commande ${o.number} est prête !`,
+      "Expédiée": `Bonjour ${first}, votre commande ${o.number} a été expédiée.`,
+      "Livrée": `Bonjour ${first}, votre commande ${o.number} a été livrée. Merci et à bientôt chez SIRAMINA !`,
+    }[o.status] || `Bonjour ${first}, au sujet de votre commande ${o.number} :`;
+    return "https://wa.me/" + o.phone.replace(/\D/g, "").replace(/^00/, "") + "?text=" + encodeURIComponent(m);
+  }
+  function orderCard(o) {
+    const date = new Date(o.created_at).toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+    return `<div class="order ${o.status === "Nouvelle" ? "new" : ""}">
+      <div class="order-top"><div><h3>${esc(o.number)}</h3><small class="muted">${esc(date)}</small></div><span class="pill">${esc(o.status)}</span></div>
+      <div class="o-grid">
+        <div><h4>Client</h4><b>${esc(o.name)}</b><br><a href="tel:${esc(o.phone)}" class="bronze">${esc(o.phone)}</a>${o.email ? "<br>" + esc(o.email) : ""}
+          <br><span class="muted">${esc(o.country)} · ${esc(o.zone_label)}</span>${o.city ? "<br>" + esc(o.city) : ""}${o.address ? " — " + esc(o.address) : ""}
+          ${o.notes ? `<p class="help" style="margin-top:10px">💬 ${esc(o.notes)}</p>` : ""}</div>
+        <div><h4>Articles</h4>${o.items.map((i) => `<div class="o-item">${i.qty} × <b>${esc(i.name)}</b> — ${fcfa(i.price * i.qty)}
+          <small>${esc(i.fit)}${i.size ? " · Taille " + esc(i.size) : ""}${i.color ? " · " + esc(i.color) : ""}</small>
+          ${Object.keys(i.measurements || {}).length ? `<small>📏 ${Object.entries(i.measurements).map(([k, v]) => esc(k) + " : " + esc(v)).join(" · ")}</small>` : ""}</div>`).join("")}
+          <div class="sum-row"><span>Livraison</span><span>${fcfa(o.delivery_fee)}</span></div>
+          <div class="sum-row total" style="font-size:1.1rem"><span>Total</span><span>${fcfa(o.total)}</span></div>
+          <small class="muted">Paiement : ${esc(o.payment_label)}</small></div>
+      </div>
+      <textarea data-note="${o.id}" placeholder="Note interne (acompte reçu, date d'essayage…)" style="margin-top:12px;min-height:60px">${esc(o.admin_note || "")}</textarea>
+      <div class="o-actions">
+        <select class="input" data-status="${o.id}" aria-label="Statut">${statuses.map((s) => `<option ${s === o.status ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+        <a class="btn wa small" target="_blank" rel="noopener" href="${waMsg(o)}">WhatsApp client</a>
+        <a class="btn ghost small" href="tel:${esc(o.phone)}">Appeler</a>
+        <button class="btn danger small" data-delo="${o.id}">Supprimer</button>
+      </div></div>`;
+  }
+
+  /* ---------------- articles */
+  async function renderProducts() {
+    const list = await api("/admin/products");
+    $("#view").innerHTML = `<button class="btn block" id="newP" style="margin-bottom:18px">+ Ajouter un article (photos / vidéos)</button>
+      ${list.map((p) => { const c = p.media[0]; return `<div class="prow ${p.active ? "" : "off"}" data-p="${p.id}">
+        <div class="ph">${c ? (c.kind === "video" ? `<video src="${esc(c.url)}#t=0.5" muted preload="metadata"></video>` : `<img src="${esc(c.url)}" alt="">`) : '<img src="/img/logo.jpg" alt="" style="opacity:.4">'}</div>
+        <div><h4>${esc(p.name)}</h4><small>${esc(p.category)} · ${fcfa(p.price)} · ${p.media.length} média(s)${p.featured ? " · ★ Coup de cœur" : ""}${p.active ? "" : " · Masqué"}</small></div>
+        <span class="bronze">Modifier ›</span></div>`; }).join("")}`;
+    $("#newP").onclick = () => editProduct(null);
+    $$("[data-p]").forEach((r) => (r.onclick = () => editProduct(list.find((p) => p.id == r.dataset.p))));
+  }
+
+  function editProduct(p) {
+    const isNew = !p;
+    p = p || { name: "", category: S.categories[0], gender: "Homme", price: "", old_price: "", description: "", sizes: ["S", "M", "L", "XL", "XXL"], colors: [], custom: true, featured: false, active: true, delay: "", media: [] };
+    let pending = [];
+    $("#view").innerHTML = `<button class="btn ghost small" id="back">← Retour aux articles</button>
+      <form class="box" id="pf" style="margin-top:16px">
+        <h2>${isNew ? "Nouvel article" : "Modifier l'article"}</h2>
+        <div class="field"><label>Photos et vidéos <small>(la première est la photo principale)</small></label>
+          <div class="media-grid" id="mg"></div>
+          <label class="drop" for="files"><b>📷 Ajouter des photos ou vidéos</b><span class="muted">Touchez ici pour choisir depuis votre téléphone ou ordinateur</span></label>
+          <input type="file" id="files" accept="image/*,video/*" multiple hidden>
+          <div class="progress" id="prog"><div></div></div>
+        </div>
+        <div class="field"><label for="p_name">Nom de l'article</label><input type="text" id="p_name" value="${esc(p.name)}" placeholder="Ex : Grand boubou brodé" required></div>
+        <div class="row2">
+          <div class="field"><label for="p_cat">Catégorie</label><select class="input" id="p_cat">${S.categories.map((c) => `<option ${c === p.category ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+          <div class="field"><label for="p_gender">Pour</label><select class="input" id="p_gender">${["Homme", "Femme", "Enfant", "Mixte"].map((g) => `<option ${g === p.gender ? "selected" : ""}>${g}</option>`).join("")}</select></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="p_price">Prix (FCFA)</label><input type="number" id="p_price" inputmode="numeric" value="${esc(p.price)}" placeholder="Ex : 45000"></div>
+          <div class="field"><label for="p_old">Ancien prix <small>(si promo)</small></label><input type="number" id="p_old" inputmode="numeric" value="${esc(p.old_price || "")}"></div>
+        </div>
+        <div class="field"><label for="p_desc">Description</label><textarea id="p_desc" placeholder="Tissu, broderie, occasion…">${esc(p.description)}</textarea></div>
+        <div class="field"><label for="p_sizes">Tailles disponibles <small>(séparées par des virgules)</small></label><input type="text" id="p_sizes" value="${esc(p.sizes.join(", "))}" placeholder="S, M, L, XL"></div>
+        <div class="field"><label for="p_colors">Couleurs <small>(séparées par des virgules, facultatif)</small></label><input type="text" id="p_colors" value="${esc(p.colors.join(", "))}" placeholder="Blanc, Bleu nuit"></div>
+        <div class="field"><label for="p_delay">Délai de confection / livraison</label><input type="text" id="p_delay" value="${esc(p.delay)}" placeholder="Ex : 5 à 7 jours, ou Prêt à expédier"></div>
+        <div class="checks">
+          <label class="rcard"><input type="checkbox" id="p_custom" ${p.custom ? "checked" : ""}><span><b>Disponible sur mesure</b><small>Le client peut donner ses mesures</small></span></label>
+          <label class="rcard"><input type="checkbox" id="p_feat" ${p.featured ? "checked" : ""}><span><b>Coup de cœur</b><small>Mis en avant sur la page d'accueil</small></span></label>
+          <label class="rcard"><input type="checkbox" id="p_active" ${p.active ? "checked" : ""}><span><b>Visible sur le site</b><small>Décochez pour cacher l'article (rupture…)</small></span></label>
+        </div>
+        <div class="err" id="perr"></div>
+        <button class="btn block" id="psave" style="margin-top:18px">Enregistrer l'article</button>
+        ${isNew ? "" : '<button type="button" class="btn danger block" id="pdel" style="margin-top:10px">Supprimer cet article</button>'}
+      </form>`;
+    window.scrollTo(0, 0);
+    const drawMedia = () => {
+      $("#mg").innerHTML = p.media.map((m, i) => `<div class="mitem">${m.kind === "video" ? `<video src="${esc(m.url)}#t=0.5" muted preload="metadata"></video>` : `<img src="${esc(m.url)}" alt="">`}
+          ${i === 0 ? '<span class="first">Principale</span>' : ""}${m.kind === "video" ? '<span class="first" style="left:auto;right:6px">Vidéo</span>' : ""}
+          <div class="mbtns">${i ? `<button type="button" data-first="${m.id}">En 1er</button>` : ""}<button type="button" class="del" data-delm="${m.id}">Retirer</button></div></div>`).join("")
+        + pending.map((f, i) => `<div class="mitem">${f.type.startsWith("video") ? `<video src="${URL.createObjectURL(f)}" muted></video>` : `<img src="${URL.createObjectURL(f)}" alt="">`}
+          <span class="first" style="background:var(--cream)">À envoyer</span><div class="mbtns"><button type="button" class="del" data-delp="${i}">Retirer</button></div></div>`).join("");
+      $$("[data-delm]").forEach((b) => (b.onclick = async () => { if (!confirm("Retirer ce média ?")) return; await api("/admin/media/" + b.dataset.delm, { method: "DELETE" }); p.media = p.media.filter((m) => m.id != b.dataset.delm); drawMedia(); }));
+      $$("[data-first]").forEach((b) => (b.onclick = async () => { await api("/admin/media/" + b.dataset.first + "/first", { method: "POST" }); const m = p.media.find((x) => x.id == b.dataset.first); p.media = [m, ...p.media.filter((x) => x !== m)]; drawMedia(); }));
+      $$("[data-delp]").forEach((b) => (b.onclick = () => { pending.splice(+b.dataset.delp, 1); drawMedia(); }));
+    };
+    drawMedia();
+    $("#files").onchange = (e) => { pending.push(...e.target.files); e.target.value = ""; drawMedia(); };
+    $("#back").onclick = renderProducts;
+    if (!isNew) $("#pdel").onclick = async () => { if (!confirm("Supprimer définitivement « " + p.name + " » et ses photos ?")) return; await api("/admin/products/" + p.id, { method: "DELETE" }); toast("Article supprimé"); renderProducts(); };
+    $("#pf").onsubmit = (e) => {
+      e.preventDefault();
+      const fd = new FormData();
+      const val = (id) => $("#" + id).value.trim();
+      if (!val("p_name")) { $("#perr").textContent = "Le nom est obligatoire."; return; }
+      if (!val("p_price")) { $("#perr").textContent = "Le prix est obligatoire."; return; }
+      fd.append("name", val("p_name")); fd.append("category", val("p_cat")); fd.append("gender", val("p_gender"));
+      fd.append("price", val("p_price")); fd.append("old_price", val("p_old")); fd.append("description", $("#p_desc").value);
+      fd.append("sizes", val("p_sizes")); fd.append("colors", val("p_colors")); fd.append("delay", val("p_delay"));
+      fd.append("custom", $("#p_custom").checked ? "1" : "0"); fd.append("featured", $("#p_feat").checked ? "1" : "0"); fd.append("active", $("#p_active").checked ? "1" : "0");
+      pending.forEach((f) => fd.append("files", f, f.name));
+      const xhr = new XMLHttpRequest();
+      const btn = $("#psave"); btn.disabled = true; btn.textContent = pending.length ? "Envoi des fichiers…" : "Enregistrement…";
+      const prog = $("#prog"); if (pending.length) prog.style.display = "block";
+      xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) prog.firstElementChild.style.width = (ev.loaded / ev.total * 100) + "%"; };
+      xhr.onload = () => {
+        let d = {}; try { d = JSON.parse(xhr.responseText); } catch (x) {}
+        if (xhr.status >= 300) { $("#perr").textContent = d.error || "Erreur lors de l'enregistrement"; btn.disabled = false; btn.textContent = "Enregistrer l'article"; prog.style.display = "none"; return; }
+        toast("✓ Article enregistré" + (d.rejected && d.rejected.length ? " (fichiers refusés : " + d.rejected.join(", ") + ")" : ""));
+        renderProducts();
+      };
+      xhr.onerror = () => { $("#perr").textContent = "Connexion interrompue. Réessayez."; btn.disabled = false; btn.textContent = "Enregistrer l'article"; };
+      xhr.open("POST", "/api/admin/products" + (isNew ? "" : "/" + p.id));
+      xhr.send(fd);
+    };
+  }
+
+  /* ---------------- réglages */
+  function renderSettings() {
+    $("#view").innerHTML = `<form id="sf">
+      <div class="box"><h3>Page d'accueil</h3>
+        <div class="field"><label for="s_ann">Bandeau d'annonce (en haut du site)</label><input type="text" id="s_ann" value="${esc(S.announcement)}"></div>
+        <div class="field"><label for="s_ht">Grand titre</label><input type="text" id="s_ht" value="${esc(S.hero_title)}"></div>
+        <div class="field"><label for="s_hx">Texte d'accueil</label><textarea id="s_hx">${esc(S.hero_text)}</textarea></div>
+        <div class="field"><label for="s_cats">Catégories <small>(une par ligne)</small></label><textarea id="s_cats">${esc(S.categories.join("\n"))}</textarea></div>
+      </div>
+      <div class="box"><h3>Contacts</h3>
+        <div class="field"><label for="s_wa">Numéros WhatsApp <small>(un par ligne, format +221…)</small></label><textarea id="s_wa">${esc(S.whatsapp.join("\n"))}</textarea></div>
+        <div class="field"><label for="s_ph">Numéros affichés <small>(un par ligne, même ordre)</small></label><textarea id="s_ph">${esc(S.phones_display.join("\n"))}</textarea></div>
+        <div class="field"><label for="s_addr">Adresse de l'atelier</label><input type="text" id="s_addr" value="${esc(S.address)}"></div>
+        <div class="row2"><div class="field"><label for="s_ig">Instagram</label><input type="text" id="s_ig" value="${esc(S.instagram)}"></div><div class="field"><label for="s_fb">Facebook</label><input type="text" id="s_fb" value="${esc(S.facebook)}"></div></div>
+        <div class="field"><label for="s_tt">TikTok</label><input type="text" id="s_tt" value="${esc(S.tiktok)}"></div>
+      </div>
+      <div class="box"><h3>Livraison <small class="muted">(nom · frais FCFA · délai)</small></h3>
+        ${S.zones.map((z, i) => `<div class="zone-row"><input type="text" data-zl="${i}" value="${esc(z.label)}"><input type="number" data-zf="${i}" value="${esc(z.fee)}"><input type="text" data-zd="${i}" value="${esc(z.delay)}"></div>`).join("")}
+      </div>
+      <div class="box"><h3>Paiement <small class="muted">(instructions montrées au client)</small></h3>
+        ${S.payments.map((p, i) => `<div class="field"><label>${esc(p.label)}</label><textarea data-pi="${i}" style="min-height:60px">${esc(p.info)}</textarea></div>`).join("")}
+        <div class="row2"><div class="field"><label for="s_eur">1 € = … FCFA</label><input type="number" step="0.001" id="s_eur" value="${esc(S.rates.EUR)}"></div><div class="field"><label for="s_usd">1 $ = … FCFA</label><input type="number" step="0.01" id="s_usd" value="${esc(S.rates.USD)}"></div></div>
+      </div>
+      <button class="btn block" style="margin-top:18px">Enregistrer les réglages</button>
+    </form>
+    <form class="box" id="pwf" style="margin-top:24px"><h3>Changer le mot de passe admin</h3>
+      <div class="row2"><div class="field"><label for="pw1">Mot de passe actuel</label><input type="password" id="pw1" autocomplete="current-password"></div>
+      <div class="field"><label for="pw2">Nouveau mot de passe <small>(8 caractères min.)</small></label><input type="password" id="pw2" autocomplete="new-password"></div></div>
+      <button class="btn ghost block">Changer le mot de passe</button><div class="err" id="pwerr"></div></form>`;
+    const lines = (id) => $("#" + id).value.split("\n").map((s) => s.trim()).filter(Boolean);
+    $("#sf").onsubmit = async (e) => {
+      e.preventDefault();
+      const d = {
+        announcement: $("#s_ann").value.trim(), hero_title: $("#s_ht").value.trim(), hero_text: $("#s_hx").value.trim(),
+        categories: lines("s_cats"), whatsapp: lines("s_wa"), phones_display: lines("s_ph"), address: $("#s_addr").value.trim(),
+        instagram: $("#s_ig").value.trim(), facebook: $("#s_fb").value.trim(), tiktok: $("#s_tt").value.trim(),
+        zones: S.zones.map((z, i) => ({ ...z, label: $(`[data-zl="${i}"]`).value.trim(), fee: Math.max(0, parseInt($(`[data-zf="${i}"]`).value) || 0), delay: $(`[data-zd="${i}"]`).value.trim() })),
+        payments: S.payments.map((p, i) => ({ ...p, info: $(`[data-pi="${i}"]`).value.trim() })),
+        rates: { EUR: parseFloat($("#s_eur").value) || 655.957, USD: parseFloat($("#s_usd").value) || 600 },
+      };
+      await api("/admin/settings", { method: "POST", body: d });
+      Object.assign(S, d); toast("✓ Réglages enregistrés");
+    };
+    $("#pwf").onsubmit = async (e) => {
+      e.preventDefault(); $("#pwerr").textContent = "";
+      try { await api("/admin/password", { method: "POST", body: { current: $("#pw1").value, new: $("#pw2").value } }); toast("✓ Mot de passe changé"); e.target.reset(); }
+      catch (ex) { $("#pwerr").textContent = ex.message; }
+    };
+  }
+
+  api("/admin/me").then(start).catch(() => {});
+})();
+</script>
+</body>
+</html>
