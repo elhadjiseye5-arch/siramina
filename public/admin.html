@@ -257,7 +257,7 @@
       }
       if (t.mode === "blob-oidc") {
         blobLib = blobLib || await import("https://esm.sh/@vercel/blob@2.9.0/client");
-        const res = await blobLib.upload(t.pathname, f, {
+        const res = await blobLib.uploadPresigned(t.pathname, f, {
           access: "public", handleUploadUrl: "/api/admin/blob-upload", contentType: f.type || undefined,
           onUploadProgress: (ev) => onPct(ev.percentage || 0),
         });
